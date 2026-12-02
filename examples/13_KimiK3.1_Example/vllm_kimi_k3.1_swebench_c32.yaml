@@ -1,0 +1,68 @@
+name: kimi-k3.1
+version: "1.0"
+type: online
+
+# Kimi-K3.1-Pro, vLLM ROCm / MI355X, TP8, concurrency 32. One run yields the
+# agentic performance window + inline accuracy and (with --mode both/acc)
+# SWE-bench Verified accuracy. Serve with start_vllm_server.sh (MAX_NUM_SEQS=20).
+# mini-swe-agent / LiteLLM need an API model id in `name`, not a filesystem path.
+model_params:
+  name: "${SERVED_MODEL_NAME:-moonshotai/Kimi-K3.1-Pro}"
+  tokenizer_name: "${MODEL_PATH:-/data/workloads-inference/hf_hub_cache/models--moonshotai--Kimi-K3.1-Pro/snapshots/80aff651e9b2d2f5b9f70f92a0a7a77054418e16}"
+  temperature: 1.0
+  top_p: 0.95
+  max_new_tokens: 8192
+  streaming: "on"
+  chat_template_kwargs:
+    thinking: true
+    preserve_thinking: true
+
+datasets:
+  - name: agentic_combined_v6
+    type: performance
+    path: "${AGENTIC_DATASET_PATH:-/data/workloads-inference/datasets/agentic_combined_v6.jsonl}"
+    accuracy_config:
+      eval_method: agentic_inference_inline
+    agentic_inference:
+      turn_timeout_s: 86400.0
+      enable_salt: true
+      inject_tool_delay: true
+      num_trajectories_to_issue: 613
+      stop_issuing_on_first_user_complete: false
+
+  - name: swe_bench
+    type: accuracy
+    accuracy_config:
+      eval_method: swe_bench_scorer
+      num_repeats: 1
+      extras:
+        swebench_service_url: "${SWEBENCH_SERVICE_URL:-http://127.0.0.1:18080}"
+        swebench_service_auth_token: "${SWEBENCH_SERVICE_AUTH_TOKEN:-kimik3.1-swebench-local}"
+        subset: verified
+        split: test
+        num_instances: ${SWEBENCH_NUM_INSTANCES:-200}
+        workers: 32
+        max_eval_workers: 32
+        service_timeout_s: 86400
+        poll_interval_s: 5
+
+settings:
+  runtime:
+    scheduler_random_seed: 42
+    dataloader_random_seed: 42
+  load_pattern:
+    type: agentic_inference
+    target_concurrency: 32
+  client:
+    num_workers: 8
+    warmup_connections: 0
+    max_idle_time: 0.5
+    worker_initialization_timeout: 300.0
+
+endpoint_config:
+  endpoints:
+    - "${ENDPOINT_URL:-http://127.0.0.1:8000}"
+  api_type: openai
+  api_key: EMPTY
+
+report_dir: "${REPORT_DIR:-results/kimi_k3.1_agentic_swebench_c32}"
